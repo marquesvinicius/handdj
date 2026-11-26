@@ -402,7 +402,8 @@ class SpotifyPlayer:
             s = self._estado()
             k = self._sobras() if s else 0
             if not k:
-                self.aviso = "A fila já está limpa: não há músicas do DJ esperando."
+                # o resto do "A seguir" e contexto (album/playlist) ou autoplay: a API nao deixa remover
+                self.aviso = "Nada do DJ para limpar: o resto é da playlist ou do autoplay do Spotify, que a API não remove."
                 return
             self._pular_e_voltar(k, s)
             self._nossas = []
