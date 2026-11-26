@@ -1,108 +1,108 @@
 # HandDJ
 
-Controle de música por gestos (Redes Neurais) + DJ em linguagem natural (SLM local: Qwen3 via Ollama).
-(No banner/formulário do evento o projeto aparece como "DJ de Mão".)
+Controle de música por gestos na webcam (Redes Neurais) + DJ em linguagem natural (SLM local: Qwen3 1.7B via Ollama).
+No banner do 5º Workshop de IA (FASOFT/UniRV) o projeto aparece como "DJ de Mão".
 
-## Versão para o evento: `python app_simples.py`
+## Rodar
 
-Fonte de música: começa no **áudio local**; tecla **S** conecta/desconecta o **Spotify**.
+```powershell
+.\.venv\Scripts\python.exe app_simples.py
+```
 
-| Aba PLAYER | Local | Spotify |
+Um modo só, sem abas. O app começa no **áudio local** (pasta `..\mp3-musics`); a tecla **S** (ou o botão verde no
+painel) conecta e desconecta o **Spotify**. Os mesmos gestos valem nos dois; os efeitos de disco só existem no áudio
+local, porque a API do Spotify controla o app mas não dá acesso ao som.
+
+## Gestos
+
+| Gesto | Áudio local | Spotify |
 |---|---|---|
-| ✊ punho | play / pause | play / pause (tecla de mídia) |
-| ✋ passar a mão rápido | → próxima · ← anterior | idem (tecla de mídia) |
-| ☝️ indicador arrastando | volume | volume do Spotify no mixer do Windows (sem API) |
-| 👍 joinha | curtir | **DJ (SLM) põe músicas parecidas na fila** |
-| ✌️ paz | aba DJ | bloqueado (efeitos precisam do áudio local) |
+| ✊ Punho | tape stop / start | play / pause |
+| ✋ Passar a mão | → próxima · ← anterior | igual |
+| ✋ Desenhar círculos | scratch: a mão vira o disco (1 volta = 1,2 s de música); mão parada ~1 s solta | — |
+| ☝️ Indicador arrastando | volume | volume (mixer do Windows) |
+| ✌️ Paz arrastando | pitch 0,7–1,3 (trava no 1,00x) · toque rápido = 1,00x | — |
+| 👌 Pinça subindo | tensão → soltou = DROP | — |
+| 👍 Joinha | — | o DJ põe músicas parecidas logo depois da atual |
 
-Aba DJ (só local): ✋ desenhar círculos = prato (horário acelera, anti-horário volta) · ☝️ arrastar = pitch ·
-✊ tape stop/start · ✌️ volta.
+Cada gesto só dispara depois de ~0,35 s firme (o anel na mão enche) e não repete enquanto você segura.
+Só um movimento por vez (volume, pitch, scratch, pinça e swipe não se misturam).
 
-**Mini player:** botão "Mini player" no painel (clique) ou tecla **M** → janelinha no canto da tela, sempre por cima,
-com a câmera (luzes e gestos), a música e o volume. O ícone no canto do mini (ou M) volta ao normal.
+## Teclado
 
-Teclado: Enter = pedido livre ao DJ · ← → faixas · + − volume · S Spotify · M mini · L luzes · D diagnóstico
-(mostra as medidas de swipe/círculo para calibrar) · F tela cheia · V painel · Q sair.
+H ajuda · C configurações (efeitos visuais, pontos da mão, espectro) · M mini player · S Spotify ·
+Enter pedido ao DJ (Spotify) · L limpar fila (Spotify) · ← → faixas · + − volume · R pitch normal ·
+D diagnóstico (medidas de swipe/círculo) · F tela cheia · Q sair. Os atalhos do rodapé do painel também são clicáveis.
 
-Ajustes no topo de `app_simples.py`: SEGURAR_S, LIBERAR_S (gatilho), SWIPE_DIST/SWIPE_VEL, GIRO_RAIO_MIN/GIRO_ZONA/GIRO_SENS.
+## Spotify
+
+- Volume e play/pause/próxima são locais (mixer do Windows e teclas de mídia): instantâneos, sem limite da API.
+- A Web API só é usada para ler a música atual e para a fila do DJ.
+- **Joinha**: as recomendações entram na fila do usuário, então tocam logo depois da atual, sem reiniciar a música
+  nem tirar da pausa. Se ainda houver recomendações antigas do DJ na fila, elas saem antes (as novas tocam primeiro).
+- **Limpar** (botão ao lado de "A seguir" ou tecla L): tira da fila as músicas do DJ que ainda não tocaram.
+  A atual continua no mesmo ponto e no mesmo estado. A API não tem "limpar fila": o app pula essas músicas com o
+  Spotify mudo e volta. Músicas que você adicionou à mão no Spotify não dá pra distinguir da playlist, então ficam.
+- **Pedido ao DJ** (Enter): uma vibe ("algo calmo pra estudar") monta uma fila nova. Se o pedido citar uma música
+  ("músicas como stick season - noah kahan" ou "tipo Runaway de Kanye West"), ela toca primeiro e depois vêm parecidas.
+
+Configuração: crie um app em developer.spotify.com/dashboard (Redirect URI `http://127.0.0.1:8888/callback`) e
+preencha as chaves em `config.py`. Na primeira conexão o navegador abre para login (o token fica em `.cache`).
+Precisa de Premium e do app do Spotify aberto e tocando no PC. **Nunca commitar `config.py` nem `.cache`.**
 
 ## DJ ancorado em dados (SLM + base aberta)
 
-O Qwen3 1.7B, sozinho, inventa músicas. Por isso ele **não cria músicas**: só traduz o pedido em
-parâmetros e escolhe entre candidatas **reais** recuperadas de uma base aberta (RAG).
+O Qwen3 1.7B, sozinho, inventa músicas. Por isso ele **não cria músicas**: só traduz o pedido em parâmetros e escolhe
+entre candidatas **reais** recuperadas de uma base aberta (RAG).
 
 - Base: `dados/spotify_tracks.parquet` (spotify-tracks-dataset, maharshipandya, Hugging Face): ~114 mil faixas,
   114 gêneros, atributos de áudio e o ID do Spotify. Após limpeza: 72.394 faixas.
 - `recomendador.py`: padroniza os atributos e ajusta um k-NN (sklearn), salvo em `modelos/recomendador.joblib`
   (`python recomendador.py` refaz).
-- Pedido livre: SLM → JSON com gêneros da base + energia/dança/valência/acústico → busca na base → SLM escolhe 6
-  e escreve o comentário.
-- 👍 "mais como essa": acha a música atual na base (ID, título+artista ou artista, inclusive em participações) →
-  vizinhas no espaço de atributos que compartilham gênero → SLM escolhe. Se não achar, o SLM descreve o estilo e a
-  base busca.
-- As faixas vão direto pra fila pelo ID (sem busca por texto).
-- `python avaliar_slm.py` compara os dois jeitos. Resultado (25/11, 10 pedidos): **sem base 38% das sugestões
-  existiam (21/55); ancorado 100% (60/60)**; ~3 s vs ~5 s por pedido. A checagem "sem base" é aproximada
-  (busca título+artista no Spotify).
-
-## Bordas da tela
-
-A detecção piora quando parte da mão sai da imagem. Agora: modelo do MediaPipe mais preciso (complexidade 1,
-mesmo FPS, porque o limite é a câmera: ~15 fps em 640×480 com pouca luz), arrasto mais sensível (não precisa ir
-até a borda) e, se a mão encostar na borda, o gesto é ignorado e aparece "traga a mão mais para o centro".
-Mais luz no ambiente aumenta o FPS da câmera.
-
-`app.py` é a versão experimental com efeitos de "flow" (energia, tensão/drop, etc.).
-
+- Pedido livre: SLM → JSON com gêneros + energia/dança/valência/acústico → busca na base → SLM escolhe 6 e comenta.
+- 👍 "mais como essa": acha a música na base (ID, título+artista ou artista) → vizinhas que compartilham gênero →
+  SLM escolhe. Se não achar, os nomes de playlists públicas onde a música aparece viram pistas de gênero.
+- `python avaliar_slm.py`: **sem base, 38% das sugestões existiam (21/55); ancorado, 100% (60/60)**.
 
 ## Arquitetura
 
 ```
-Webcam → MediaPipe Hands (CNN pré-treinada) → 21 pontos (x,y,z) → normalização (63 features)
-       → MLP treinada por mim (63→64→32→4, ReLU, softmax) → gesto → Player
+Webcam → MediaPipe Hands (complexidade 1) → 21 pontos (x,y,z) → normalização (63 features)
+       → MLP treinada por mim (63→64→32→5, ReLU, softmax) → gesto → regras (gatilho, arrasto, círculo, swipe)
+       → Player
 
-Pedido em texto → Qwen3 1.7B (Ollama, local, saída JSON) → fila de músicas → Player
+Pedido / joinha → Qwen3 1.7B (Ollama, local, JSON) + k-NN na base aberta → faixas reais → Player
 
-Player = LocalPlayer (MP3, offline)  ou  SpotifyPlayer (Web API, Premium)
+Player = LocalPlayer (motor de áudio próprio: pitch, scratch, tape stop, drop)  ou  SpotifyPlayer
 ```
 
-| Gesto | Ação |
+Rede de gestos: 5 classes (aberta, indicador, joinha, paz, punho), 3.750 amostras, **97,9% de acurácia** no teste
+(matriz de confusão e curva em `resultados/`).
+
+## Arquivos
+
+| Arquivo | Papel |
 |---|---|
-| ✊ punho | play / pause |
-| ✌️ paz | próxima |
-| ☝️ indicador | anterior |
-| ✋ mão aberta | altura da mão = volume |
+| `app_simples.py` | app da demo: câmera, regras dos gestos, painel, mini player, ajuda e config |
+| `maos.py` | MediaPipe Hands e features |
+| `coletar_gestos.py` / `treinar_gestos.py` | coleta (teclas 1–5, 250 exemplos por vez) e treino do MLP |
+| `audio.py` | motor de áudio local (pitch, scratch, tape stop/start, tensão, drop) |
+| `players.py` | `LocalPlayer` e `SpotifyPlayer` |
+| `slm.py` | DJ: interpretar pedido, montar fila, parecidas, música citada |
+| `recomendador.py` | k-NN sobre a base aberta |
+| `festa.py`, `ui.py` | luzes reativas à batida e desenho da interface |
+| `avaliar_slm.py` | avaliação do SLM com e sem base |
+| `app.py` | versão experimental antiga ("flow"), não é a da demo |
 
 ## Instalação (uma vez)
 
-1. Python **3.11** (o MediaPipe falha em versões muito novas).
+1. Python **3.11** (o `mediapipe==0.10.21` não instala nas versões novas).
 2. Nesta pasta:
-   ```
+   ```powershell
    py -3.11 -m venv .venv
-   .venv\Scripts\activate
-   pip install -r requirements.txt
+   .\.venv\Scripts\pip install -r requirements.txt
    ```
 3. Ollama: instale em ollama.com e rode `ollama pull qwen3:1.7b`.
+4. Músicas locais: jogue os arquivos em `..\mp3-musics`. `musicas.json` é opcional (descrição do clima de cada uma).
 
-## Passo a passo
-
-1. **Coletar gestos:** `python coletar_gestos.py`
-   Aperte 1–4 para gravar 250 exemplos de cada gesto. Durante a gravação, mexa a mão (perto/longe, inclinada, as duas mãos). Dá pra gravar mais de uma rodada por gesto.
-2. **Treinar:** `python treinar_gestos.py`
-   Gera o modelo e, em `resultados/`, a matriz de confusão, a curva de treino e `metricas.txt` (vão pro banner).
-3. **Testar o SLM sozinho:** `python slm.py`
-4. **Rodar:** `python app.py`
-   Faça os gestos na janela da webcam e digite pedidos no terminal ("algo pra treinar", "uma triste").
-
-## Modo Spotify (opcional, precisa de internet)
-
-1. Crie um app em developer.spotify.com/dashboard, com Redirect URI `http://127.0.0.1:8888/callback` e a Web API marcada.
-2. Em `config.py`, preencha `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` e mude `MODO = "spotify"`.
-3. Abra o app do Spotify no PC e toque qualquer coisa (a API precisa de um dispositivo ativo).
-4. `python app.py`: na primeira vez abre o navegador para login.
-
-No dia do evento, se a rede cair, volte `MODO = "local"`.
-
-## Músicas novas no modo local
-
-Coloque o MP3 em `../mp3-musics` e adicione uma entrada em `musicas.json` com `id`, `titulo`, `arquivo` e uma `descricao` do clima da música. O SLM escolhe pela descrição.
+No console do Windows, rode scripts de teste com `$env:PYTHONIOENCODING="utf-8"`.
