@@ -431,12 +431,36 @@ class SpotifyPlayer:
     def proximas(self, n=5):
         return self._fila[:n]
 
-    def enriquecer(self, info):
+    def musica_do_pedido(self, pedido):
+        """Pedido que cita uma musica ("como stick season - noah kahan") -> info da faixa no Spotify
+        (com as pistas de genero, como no joinha) ou None. So aceita se titulo E artista baterem."""
+        import difflib
+        import slm
+        from recomendador import _norm
+
+        def parece(a, b):
+            a, b = _norm(a), _norm(b)
+            return bool(a and b) and (b.startswith(a) or a in b or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8)
+
+        for titulo, artista in slm.musica_citada(pedido):
+            for q in (f"track:{titulo} artist:{artista}", f"{titulo} {artista}"):
+                try:
+                    itens = self.sp.search(q=q, type="track", limit=5)["tracks"]["items"]
+                except Exception:
+                    itens = []
+                for it in itens:
+                    if it and parece(titulo, it["name"]) and any(parece(artista, a["name"]) for a in it["artists"]):
+                        info = {"id": it.get("id"), "uri": it["uri"], "titulo": it["name"],
+                                "artista": ", ".join(a["name"] for a in it["artists"])}
+                        return self.enriquecer(info, ler_atual=False)
+        return None
+
+    def enriquecer(self, info, ler_atual=True):
         """Pistas de genero para o DJ: nomes de playlists publicas onde a musica aparece.
         (A API em Development Mode nao informa mais o genero do artista nem o conteudo das playlists.)"""
         info = dict(info)
         try:                                  # le a musica atual na hora (o status da tela pode estar atrasado)
-            s = self.sp.current_playback()
+            s = self.sp.current_playback() if ler_atual else None
             if s and s.get("item"):
                 it = s["item"]
                 info.update({"id": it.get("id"), "titulo": it["name"],

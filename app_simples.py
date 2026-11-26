@@ -504,6 +504,8 @@ def tela_ajuda(frame):
     bloco("DJ (SLM local, Qwen3)", [
         "Recomenda só músicas reais: o modelo traduz o pedido em estilo e clima e escolhe entre faixas de uma base "
         "aberta com ~72 mil músicas, sem inventar nomes.",
+        "Pedido citando uma música (\"como stick season - noah kahan\" ou \"tipo Runaway de Kanye West\"): "
+        "ela toca primeiro e depois vêm parecidas.",
         "Só no Spotify: no áudio local a playlist é a pasta mp3-musics, então não há o que recomendar."], COR_EFEITO)
     d.text((x, CAM_A - 42), "Teclas: H ajuda · C config · M mini · S Spotify · Enter pedido · L limpar fila · ← → faixas "
                             "· + − volume · R pitch normal · Q sair", font=ui.F_PEQ, fill=ui.CINZA)
@@ -630,9 +632,12 @@ def main():
         def run():
             try:
                 a = list(args)
+                citada = None
                 if funcao is slm.parecidas and hasattr(alvo, "enriquecer"):
                     a[0] = alvo.enriquecer(a[0])          # musica atual na hora + pistas de genero
-                resp = funcao(*a, alvo.catalogo)
+                elif funcao is slm.montar_fila and hasattr(alvo, "musica_do_pedido"):
+                    citada = alvo.musica_do_pedido(a[0])  # "como stick season - noah kahan": ela primeiro
+                resp = slm.com_musica_citada(citada) if citada else funcao(*a, alvo.catalogo)
                 fila = alvo.definir_fila(resp.get("musicas", []), substituir=substituir)
                 com = resp.get("comentario", "") or "Pronto!"
                 if fila and not substituir:

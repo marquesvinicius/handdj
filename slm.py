@@ -118,6 +118,41 @@ def montar_fila(pedido, catalogo=None):
                         + _catalogo_txt(catalogo), pedido))
 
 
+# pedido citando uma musica: "musicas como stick season - noah kahan", "tipo vai matar papai de ..."
+_GATILHO = r"(?:como|tipo|parecidas?\s+com|igual\s+a|estilo|toca|tocar|coloca|ouvir)"
+_FIM = re.compile(r"\s*(?:[,.;!?]|\s(?:pra|para|por favor|e depois|no|na|num|numa)\s).*$", re.I)
+
+
+def musica_citada(pedido):
+    """Pedido -> lista de (titulo, artista) para buscar no Spotify (vazia se nao cita musica).
+    Formatos: "X - Y" (titulo - artista ou artista - titulo) e "como/tipo X de Y".
+    "como X" sem artista fica de fora de proposito: confunde com pedidos de vibe ("algo como festa")."""
+    p = " ".join(str(pedido).split())
+    partes = re.split(r"\s+[-–—]\s+", p, maxsplit=1)
+    if len(partes) == 2:
+        esq = re.split(r"\b" + _GATILHO + r"\b\s*", partes[0], flags=re.I)[-1]
+        esq = re.sub(r"^(?:a|o|as|os)\s+", "", esq.strip(), flags=re.I)
+        dir_ = _FIM.sub("", " " + partes[1]).strip()
+        if esq and dir_:
+            return [(esq, dir_), (dir_, esq)]
+    m = re.search(r"\b" + _GATILHO + r"\s+(?:a\s+|o\s+)?(.+?)\s+(?:de|do|da|dos|das)\s+(.+)$", p, re.I)
+    if m:
+        artista = _FIM.sub("", " " + m.group(2)).strip()
+        if m.group(1).strip() and artista:
+            return [(m.group(1).strip(), artista)]
+    return []
+
+
+def com_musica_citada(citada):
+    """Pedido que cita uma musica: ela toca primeiro e depois parecidas (mesmo caminho do joinha)."""
+    resp = parecidas(citada)
+    resto = [m for m in resp.get("musicas", []) if m.get("uri") != citada["uri"]]
+    nome = f'{citada["artista"].split(",")[0]} - {citada["titulo"]}'
+    resp["musicas"] = [{"uri": citada["uri"], "nome": nome}] + resto
+    resp["comentario"] = f'{citada["titulo"]} primeiro, depois parecidas! ' + (resp.get("comentario") or "")
+    return resp
+
+
 def parecidas(info, catalogo=None):
     """👍: musicas parecidas com a que esta tocando."""
     atual = f'{info.get("artista", "")} - {info.get("titulo", "")}'
