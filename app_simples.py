@@ -47,8 +47,10 @@ TOQUE_MAX_S = 1.0      # paz segurada menos que isso e quase sem mexer = "toque"
 FOLGA_S = 0.8          # um gesto de movimento por vez: depois que um termina, os outros esperam isso
 FOLGA_DROP_S = 1.0     # depois do drop a mao abre e mexe: espera mais antes de aceitar scratch/swipe
 SUMIU_S = 0.25         # o arrasto tolera a rede "piscar" outro gesto por esse tempo
-PAROU_S = 0.3          # arrasto: dedo parado esse tempo depois de mexer = valor travado (a volta do dedo nao conta)
+PAROU_S = 0.3          # arrasto: dedo parado esse tempo = uma pausa (o valor que a pessoa quis)
 PAROU_DIST = 0.012     # movimento menor que isso e tremor, nao arrasto
+VOLTA_ATE_S = 0.7      # soltou ate esse tempo depois de o dedo voltar pro comeco = era so a volta, desfaz
+VOLTA_FRACAO = 0.6     # "voltou" = refez pelo menos 60% do caminho de volta pro ponto onde comecou
 ABERTA_FIRME_S = 0.25  # swipe e scratch so valem com a mao aberta sem parar ha pelo menos esse tempo
 
 # --- passar a mao ---
@@ -62,6 +64,8 @@ SWIPE_RETO = 0.88      # trajeto quase reto (deslocamento / caminho); circulo na
 GIRO_JANELA = 0.45
 GIRO_RAIO_MIN = 0.035
 GIRO_ZONA = 0.25       # voltas/s abaixo disso nao contam
+GIRO_JANELA_INICIO = 1.0   # para COMECAR o scratch: um circulo de verdade nesse tempo...
+GIRO_INICIO = 1.25 * math.pi  # ...de pelo menos 225 graus (a volta curva de um swipe nao chega nisso)
 SEG_VOLTA = 1.2        # uma volta da mao = 1,2 s de musica (como um disco de vinil na mao)
 SCR_PARADO_S = 0.8     # mao parada esse tempo durante o scratch = solta o disco
 SCR_TREMOR = 0.03      # giro menor que isso por quadro (radianos) e tremor da mao: nao mexe o disco
@@ -147,8 +151,8 @@ def medir_swipe(hist, agora, janela=SWIPE_JANELA):
     return dx, dy, abs(dx) / max(pts[-1][0] - pts[0][0], 1e-3), reto
 
 
-def medir_circulo(hist, agora):
-    pts = [h for h in hist if agora - h[0] < GIRO_JANELA]
+def medir_circulo(hist, agora, janela=GIRO_JANELA, giro_min=math.pi / 2):
+    pts = [h for h in hist if agora - h[0] < janela]
     if len(pts) < 6:
         return 0.0, 0.0
     t = np.array([p[0] for p in pts])
@@ -161,9 +165,28 @@ def medir_circulo(hist, agora):
         return 0.0, r
     ang = np.unwrap(np.arctan2(y - cy, x - cx))
     giro = ang[-1] - ang[0]
-    if abs(giro) < math.pi / 2:
+    if abs(giro) < giro_min:
         return 0.0, r
     return float(giro / (2 * math.pi) / max(t[-1] - t[0], 1e-3)), r
+
+
+def ponto_antes_da_volta(eventos, y0, t_fim):
+    """Arrasto: eventos = (t, y) a cada movimento do dedo. Se o ultimo movimento antes de soltar foi o dedo
+    voltando para perto de onde comecou, depois de uma pausa, devolve o y da pausa (o valor que a pessoa quis).
+    Senao None: o ajuste fica como esta (correcao fina, ou soltou parado)."""
+    if len(eventos) < 3 or t_fim - eventos[-1][0] > VOLTA_ATE_S:
+        return None
+    for k in range(len(eventos) - 1, 0, -1):          # ultima pausa entre movimentos
+        if eventos[k][0] - eventos[k - 1][0] >= PAROU_S:
+            y_pausa = eventos[k - 1][1]
+            break
+    else:
+        return None
+    ida = y_pausa - y0
+    if abs(ida) < 0.03:
+        return None
+    voltou = (y_pausa - eventos[-1][1]) / ida
+    return y_pausa if voltou >= VOLTA_FRACAO else None
 
 
 def pinca_abertura(lm):
@@ -692,6 +715,15 @@ def main():
             player.limpar_fila()
             dj_msg = "Limpando a fila do Spotify…"
 
+    def aplicar_arrasto(g, arr, y):
+        nonlocal pitch
+        v = float(np.clip(arr[2] + (arr[1] - y) * SENS_ARRASTO, 0, 1))
+        if g == "indicador":
+            player.definir_volume(v)
+        else:
+            pitch = pitch_de(v)                  # trava larga no 1.00x
+            local.motor.pitch = pitch
+
     def resetar_pitch():
         nonlocal pitch, dj_msg
         pitch = 1.0
@@ -779,15 +811,14 @@ def main():
         # --- movimento da palma: circulos (scratch) e passar a mao ---
         swipe = None
         dx = dy = vel_x = reto = 0.0
-        hist = [h for h in hist if agora - h[0] < max(SWIPE_JANELA, GIRO_JANELA) + 0.1]
+        hist = [h for h in hist if agora - h[0] < max(SWIPE_JANELA, GIRO_JANELA_INICIO) + 0.1]
         if gesto == "aberta":
             t_aberta = agora
             aberta_desde = aberta_desde or agora
         elif gesto in ("punho", "indicador", "paz", "joinha"):
             t_outro = agora
-            aberta_desde = None
-        elif segurando or (not lm and agora - t_ult_mao > 0.3):
-            aberta_desde = None
+        if firme in ("punho", "indicador", "paz", "joinha") or segurando or (not lm and agora - t_ult_mao > 0.3):
+            aberta_desde = None   # so gesto firme zera: num swipe rapido a rede "pisca" outro gesto por 1 quadro
         aberta_firme = aberta_desde is not None and agora - aberta_desde >= ABERTA_FIRME_S
         bloqueia = segurando or firme in ("punho", "indicador", "paz") \
             or gesto in ("punho", "indicador", "paz", "joinha")      # movimento so vale com a mao aberta
@@ -796,11 +827,15 @@ def main():
             hist.append((agora, lm.landmark[9].x, lm.landmark[9].y))
             t_ult_mao = agora
             giro_vps, giro_r = medir_circulo(hist, agora)
+            giro_ini, r_ini = medir_circulo(hist, agora, GIRO_JANELA_INICIO, GIRO_INICIO)
+            dx, dy, vel_x, reto = medir_swipe(hist, agora)
+            em_linha = abs(dx) > 0.06 and reto > 0.9        # trajeto reto = swipe, nunca scratch
             if scr is None and not no_spotify and local.iniciado and livre("giro") and not bloqueia \
                     and aberta_firme and agora - t_aberta < 0.3 and agora - t_outro > 0.5 \
-                    and abs(giro_vps) > GIRO_ZONA:
+                    and abs(giro_ini) > GIRO_ZONA and not em_linha and agora - t_swipe > 1.2:
                 modo = "giro"
-                pts = [h for h in hist if agora - h[0] < GIRO_JANELA]
+                giro_r = r_ini
+                pts = [h for h in hist if agora - h[0] < GIRO_JANELA_INICIO]
                 cx = float(np.mean([h[1] for h in pts])) * (4 / 3)
                 cy = float(np.mean([h[2] for h in pts]))
                 scr = {"cx": cx, "cy": cy, "r": giro_r, "ang": math.atan2(py - cy, px - cx), "acum": 0.0,
@@ -825,7 +860,6 @@ def main():
                     encerrar("giro")
             if scr is not None:
                 t_giro = agora
-            dx, dy, vel_x, reto = medir_swipe(hist, agora)
             pode = (scr is None and modo is None and agora >= t_livre and agora - t_giro > 0.6
                     and not bloqueia and agora - t_swipe > 0.8 and aberta_firme)
             if pode and abs(dx) > SWIPE_DIST and vel_x > SWIPE_VEL and abs(dx) > 1.3 * abs(dy) and reto > SWIPE_RETO:
@@ -859,29 +893,25 @@ def main():
                         and not (firme == "paz" and no_spotify):
                     modo = firme
                     ini = player.volume() if firme == "indicador" else v_de_pitch(pitch)
-                    # [gesto, y inicial, valor inicial, t inicial, maior desvio,
-                    #  y do ultimo movimento, t do ultimo movimento, travado]
-                    arrasto = [firme, lm.landmark[8].y, ini, agora, 0.0, lm.landmark[8].y, agora, False]
+                    # [gesto, y inicial, valor inicial, t inicial, maior desvio, movimentos (t, y)]
+                    arrasto = [firme, lm.landmark[8].y, ini, agora, 0.0, [(agora, lm.landmark[8].y)]]
                 if modo in ("indicador", "paz"):
                     if gesto in ("indicador", "paz") and lm:
                         yd = lm.landmark[8].y
-                        if abs(yd - arrasto[5]) > PAROU_DIST:
-                            arrasto[5], arrasto[6] = yd, agora
-                        if not arrasto[7] and arrasto[4] > 0.03 and agora - arrasto[6] > PAROU_S:
-                            arrasto[7] = True                    # mexeu e parou: o valor fica, a volta do dedo nao conta
-                            dj_msg = (f"Volume travado em {player.volume():.0%}" if modo == "indicador"
-                                      else f"Pitch travado em {pitch:.2f}x") + " · abra a mão para ajustar de novo."
-                        if not arrasto[7]:
-                            arrasto[4] = max(arrasto[4], abs(yd - arrasto[1]))
-                            v = float(np.clip(arrasto[2] + (arrasto[1] - yd) * SENS_ARRASTO, 0, 1))
-                            if modo == "indicador":
-                                player.definir_volume(v)
-                            else:
-                                pitch = pitch_de(v)              # trava larga no 1.00x
-                                local.motor.pitch = pitch
+                        if abs(yd - arrasto[5][-1][1]) > PAROU_DIST:
+                            arrasto[5].append((agora, yd))
+                        arrasto[4] = max(arrasto[4], abs(yd - arrasto[1]))
+                        aplicar_arrasto(modo, arrasto, yd)
                     elif agora - t_visto > SUMIU_S:
                         if modo == "paz" and agora - arrasto[3] < TOQUE_MAX_S and arrasto[4] < 0.03:
                             resetar_pitch()
+                        else:
+                            # o dedo voltou pro comeco logo antes de soltar? era so a volta: fica o valor da pausa
+                            y_pausa = ponto_antes_da_volta(arrasto[5], arrasto[1], t_visto)
+                            if y_pausa is not None:
+                                aplicar_arrasto(modo, arrasto, y_pausa)
+                                dj_msg = (f"Volume em {player.volume():.0%}" if modo == "indicador"
+                                          else f"Pitch em {pitch:.2f}x") + " (ignorei a volta do dedo)"
                         arrasto = None
                         encerrar(modo)
 
