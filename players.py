@@ -7,6 +7,8 @@ import numpy as np
 
 import config
 
+ARQ_FILA_DJ = config.BASE / "dados" / "dj_fila.json"   # o que o DJ pos na fila (sobrevive a reiniciar o app)
+
 
 class LocalPlayer:
     """Toca a pasta local com o motor de audio proprio. Offline e com maestro completo."""
@@ -176,7 +178,7 @@ class SpotifyPlayer:
         self._ultimo_status = 0.0
         self._fila = []
         self.recentes = []           # URIs ja recomendadas (para nao repetir)
-        self._nossas = []            # URIs que o DJ pos na fila do usuario (add_to_queue)
+        self._nossas = self._ler_nossas()   # URIs que o DJ pos na fila do usuario (add_to_queue)
         self.aviso = ""              # mensagem curta para o painel (ex.: resultado do Limpar)
         self.mudo = False            # True enquanto limpa a fila (o controle() aplica no mixer)
         self.limpando = False
@@ -323,9 +325,25 @@ class SpotifyPlayer:
                 self._pular_e_voltar(k, s)
             for u in uris:
                 self.sp.add_to_queue(u)
-            self._nossas = (self._nossas + uris)[-100:]
+            self._guardar_nossas((self._nossas + uris)[-100:])
         self._ultimo_status = 0.0
         return achadas
+
+    @staticmethod
+    def _ler_nossas():
+        try:
+            return [u for u in json.loads(ARQ_FILA_DJ.read_text(encoding="utf-8")) if isinstance(u, str)][-100:]
+        except Exception:
+            return []
+
+    def _guardar_nossas(self, uris):
+        """Guarda em arquivo para o Limpar reconhecer as musicas do DJ mesmo depois de reiniciar o app."""
+        self._nossas = list(uris)
+        try:
+            ARQ_FILA_DJ.parent.mkdir(parents=True, exist_ok=True)
+            ARQ_FILA_DJ.write_text(json.dumps(self._nossas), encoding="utf-8")
+        except Exception:
+            pass
 
     def _estado(self):
         """Musica atual + quando foi lida (para voltar no ponto certo)."""
@@ -406,7 +424,7 @@ class SpotifyPlayer:
                 self.aviso = "Nada do DJ para limpar: o resto é da playlist ou do autoplay do Spotify, que a API não remove."
                 return
             self._pular_e_voltar(k, s)
-            self._nossas = []
+            self._guardar_nossas([])
             self.aviso = f"Fila limpa: tirei {k} música{'s' if k > 1 else ''}; a atual continua de onde estava."
         self._bg(run)
 
