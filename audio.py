@@ -64,6 +64,7 @@ class MotorAudio:
         self.scratch = None     # scratch de verdade: deslocamento do disco em segundos (None = soltou)
         self._scr_ancora = None
         self._scr_v = 0.0           # velocidade atual do disco no scratch
+        self._soltando = False      # soltou o scratch: o disco acelera suave ate a velocidade normal
         self._zi_scrlp = np.zeros((1, 2))
         self._giro = 0.0
         self._en = 0.0
@@ -131,17 +132,30 @@ class MotorAudio:
                         self._modo_disco = None
                 self._pitch += (self.pitch - self._pitch) * 0.2
                 rel = vel = None            # rel: deslocamento de cada amostra no bloco (scratch usa rampa)
-                if self.scratch is not None:
+                if self.scratch is None and self._scr_ancora is not None:
+                    self._soltando = True               # soltou o disco
+                if self.scratch is not None or self._soltando:
                     # a mao e o disco: a POSICAO da musica segue a posicao da mao (como no toca-discos).
                     # Mao parada = som parado; ida e volta = o "wiki-wiki" do scratch.
-                    if self._scr_ancora is None:
-                        self._scr_ancora, self._scr_v = self.posf, 0.0
-                        self._zi_scrlp[:] = 0
-                    alvo = self._scr_ancora + self.scratch * SR
-                    # mola: a velocidade persegue a mao suavemente (a camera so manda ~15 posicoes por segundo)
-                    desejada = float(np.clip((alvo - self.posf) / (SCR_TAU * SR), -SCR_VMAX, SCR_VMAX))
+                    if self.scratch is not None and (self._scr_ancora is None or self._soltando):
+                        if self._scr_ancora is None:
+                            self._scr_v = 0.0
+                            self._zi_scrlp[:] = 0
+                        self._scr_ancora, self._soltando = self.posf - self.scratch * SR, False
                     v0 = self._scr_v
-                    self._scr_v = v0 + (desejada - v0) * 0.5
+                    if self.scratch is not None:
+                        alvo = self._scr_ancora + self.scratch * SR
+                        # mola: a velocidade persegue a mao suavemente (a camera so manda ~15 posicoes por s)
+                        desejada = float(np.clip((alvo - self.posf) / (SCR_TAU * SR), -SCR_VMAX, SCR_VMAX))
+                        self._scr_v = v0 + (desejada - v0) * 0.5
+                    else:
+                        # soltou: da velocidade em que a mao largou ate a normal em ~0,4 s (como soltar o vinil)
+                        normal = (1.0 - 0.3 * self._af) * self._pitch
+                        self._scr_v = v0 + (normal - v0) * 0.18
+                        if abs(self._scr_v - normal) < 0.02:
+                            self._scr_v = normal
+                            self._soltando, self._scr_ancora = False, None
+                            self._disco, self._modo_disco, self._giro = 1.0, None, 0.0
                     vel = np.linspace(v0, self._scr_v, frames, endpoint=False)   # rampa: sem degraus/estalos
                     rel = np.concatenate(([0.0], np.cumsum(vel[:-1])))
                     taxa = float(vel.sum() / frames)
@@ -150,10 +164,6 @@ class MotorAudio:
                     self._giro += (self.prato - self._giro) * 0.6
                     taxa = self._giro
                 else:
-                    if self._scr_ancora is not None:    # soltou o disco: volta a girar rapidinho
-                        self._scr_ancora = None
-                        self._disco, self._modo_disco = 0.4, "partir"
-                        self._giro = 0.0
                     self._giro += (self.giro - self._giro) * 0.35
                     taxa = (1.0 - 0.3 * self._af) * self._pitch * self._disco + self._giro
                 if time.time() < self._rewind_ate:
@@ -175,7 +185,7 @@ class MotorAudio:
                     # como no vinil: disco quase parado = quase silencio, e lento = abafado
                     va = np.abs(vel)
                     ganho = np.clip(va / 0.7, 0, 1) ** 1.5
-                    fc = 300 + 9000 * min(float(va.mean()), 1.0)
+                    fc = 300 + 17700 * min(float(va.mean()), 1.0) ** 2   # na velocidade normal fica transparente
                     b, a_ = butter(1, fc / (SR / 2))
                     bloco, self._zi_scrlp = lfilter(b, a_, bloco, axis=0, zi=self._zi_scrlp)
                     bloco = (bloco * ganho[:, None]).astype(np.float32)
