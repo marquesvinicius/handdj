@@ -176,6 +176,8 @@ class SpotifyPlayer:
         self._ultimo_status = 0.0
         self._fila = []
         self.recentes = []           # URIs ja recomendadas (para nao repetir)
+        self._nossas = []            # URIs que o DJ pos na fila do usuario (add_to_queue)
+        self.aviso = ""              # mensagem curta para o painel (ex.: resultado do Limpar)
         self.mudo = False            # True enquanto limpa a fila (o controle() aplica no mixer)
         self.limpando = False
         vol = self._ler_volume()
@@ -282,14 +284,17 @@ class SpotifyPlayer:
         return f"Spotify: {s[:60]}"
 
     def definir_fila(self, musicas, substituir=True):
-        """musicas: lista de {"artista", "titulo"} vinda do SLM."""
+        """musicas: lista de {"artista", "titulo"} vinda do SLM (ou {"uri"} da base).
+        substituir=True  (pedido ao DJ): toca a lista nova agora.
+        substituir=False (joinha): poe as musicas logo depois da atual, sem reiniciar nem tirar da pausa."""
         uris, achadas = [], []
         for m in musicas:
             if not isinstance(m, dict):
                 continue
             if m.get("uri"):                       # faixa real vinda da base: vai direto, sem busca
-                uris.append(m["uri"])
-                achadas.append(m.get("nome", m["uri"]))
+                if m["uri"] not in uris:
+                    uris.append(m["uri"])
+                    achadas.append(m.get("nome", m["uri"]))
                 continue
             artista, titulo = m.get("artista", ""), m.get("titulo", "")
             r = []
@@ -300,60 +305,108 @@ class SpotifyPlayer:
             if r and r[0]["uri"] not in uris:
                 uris.append(r[0]["uri"])
                 achadas.append(f"{r[0]['artists'][0]['name']} - {r[0]['name']}")
-        if uris:
-            self.recentes = (self.recentes + uris)[-200:]
-            if substituir:
-                lista, pos = uris, 0
+        if not uris:
+            return achadas
+        self.recentes = (self.recentes + uris)[-200:]
+        s = self._estado()
+        k = self._sobras()
+        if substituir or not s:
+            if k:
+                self._pular_e_voltar(k, s, tocar=uris)
             else:
-                # recomeco a reproducao com [atual + recomendadas] no mesmo ponto: elas tocam logo depois
-                s = self.sp.current_playback()
-                if s and s.get("item") and s["item"].get("uri"):
-                    lista, pos = [s["item"]["uri"]] + uris, int(s.get("progress_ms") or 0)
-                else:
-                    lista, pos = uris, 0
-            self.sp.start_playback(uris=lista, position_ms=pos)
+                self.sp.start_playback(uris=uris)
             self._tocando = True
-            # musicas que ficaram na fila do Spotify (de antes) tocariam ANTES das recomendadas: tira elas
-            self._limpar_sobras(lista, pos, esperado=lista[1] if len(lista) > 1 else None)
+        else:
+            # a fila do usuario toca antes da playlist: add_to_queue ja poe as novas logo depois da atual.
+            # So se houver recomendacoes antigas nossas na frente e que elas saem antes (as novas tocam primeiro).
+            if k:
+                self._pular_e_voltar(k, s)
+            for u in uris:
+                self.sp.add_to_queue(u)
+            self._nossas = (self._nossas + uris)[-100:]
+        self._ultimo_status = 0.0
         return achadas
 
-    def _limpar_sobras(self, lista, pos, esperado=None):
-        """A API nao tem "limpar fila". Truque: com o Spotify mudo, pula as musicas que estao na frente
-        (cada "proxima" consome uma da fila) e depois volta para a lista certa no mesmo ponto."""
+    def _estado(self):
+        """Musica atual + quando foi lida (para voltar no ponto certo)."""
+        s = self.sp.current_playback()
+        if s and s.get("item") and s["item"].get("uri"):
+            s["_lido"] = time.time()
+            return s
+        return None
+
+    def _sobras(self):
+        """Quantas musicas da frente da fila precisam sair. So conta o que e certeza:
+        recomendacoes nossas antigas e o que estiver ANTES delas (a fila do usuario toca antes da playlist,
+        entao isso so pode ser fila do usuario). Sem nenhuma nossa na fila -> 0: o queue() mistura
+        fila do usuario com playlist/autoplay e pular ali tiraria musicas que nao sao sobras."""
+        uris = [x["uri"] for x in (self.sp.queue().get("queue") or []) if x and x.get("uri")]
+        nossas = set(self._nossas)
+        ini = next((i for i, u in enumerate(uris) if u in nossas), None)
+        if ini is None or ini > 10:              # nada nosso (ou ambiguo demais): nao pula
+            return 0
+        k, vistas = ini, set()
+        for u in uris[ini:]:
+            if u not in nossas or u in vistas:   # acabou o bloco nosso (ou o queue() repetiu itens)
+                break
+            vistas.add(u)
+            k += 1
+        return min(k, 30)
+
+    def _pular_e_voltar(self, k, s, tocar=None):
+        """A API nao tem "limpar fila". Truque: com o Spotify mudo, cada "proxima" consome uma musica
+        da fila; depois volta para a musica que estava tocando, no mesmo ponto, na mesma playlist e
+        no mesmo estado (se estava pausado, termina pausado). tocar=lista -> em vez de voltar, toca ela."""
         self.limpando = True
+        self.mudo = True
         try:
-            for _ in range(2):
-                time.sleep(0.8)
-                uris = [x["uri"] for x in (self.sp.queue().get("queue") or []) if x and x.get("uri")]
-                k = uris.index(esperado) if esperado in uris else len(uris)
-                k = min(k, 30)
-                if k == 0:
-                    return 0
-                self.mudo = True
-                time.sleep(0.3)
-                for _ in range(k):
-                    self.sp.next_track()
-                    time.sleep(0.15)
-                self.sp.start_playback(uris=lista, position_ms=pos)
-                if esperado is None or esperado not in uris:
-                    break
+            time.sleep(0.35)                     # da tempo do controle() aplicar o mudo no mixer
+            tocava = bool(s and s.get("is_playing"))
+            if s:
+                pos = int(s.get("progress_ms") or 0)
+                if tocava:
+                    pos += int((time.time() - s["_lido"]) * 1000)
+            for _ in range(k):
+                self.sp.next_track()
+                time.sleep(0.25)
+            time.sleep(0.3)
+            if tocar or not s:
+                if tocar:
+                    self.sp.start_playback(uris=tocar)
+                return
+            self._voltar(s["item"]["uri"], pos, (s.get("context") or {}).get("uri"))
+            if not tocava:
+                time.sleep(0.4)
+                self.sp.pause_playback()
+            self._tocando = tocava
         finally:
             time.sleep(0.6)
             self.mudo = False
             self.limpando = False
             self._ultimo_status = 0.0
-        return k
+
+    def _voltar(self, uri, pos, contexto):
+        """Volta para a musica no mesmo ponto, mantendo a playlist/album quando der."""
+        if contexto and (":playlist:" in contexto or ":album:" in contexto):
+            try:
+                self.sp.start_playback(context_uri=contexto, offset={"uri": uri}, position_ms=pos)
+                return
+            except Exception:
+                pass
+        self.sp.start_playback(uris=[uri], position_ms=pos)
 
     def limpar_fila(self):
-        """Botao "Limpar": fica so a musica atual (continua do mesmo ponto)."""
+        """Botao "Limpar" / tecla L: tira da fila as recomendacoes do DJ que ainda nao tocaram.
+        A musica atual continua no mesmo ponto e no mesmo estado (nao da play se estava pausado)."""
         def run():
-            s = self.sp.current_playback()
-            if not (s and s.get("item")):
+            s = self._estado()
+            k = self._sobras() if s else 0
+            if not k:
+                self.aviso = "A fila já está limpa: não há músicas do DJ esperando."
                 return
-            lista, pos = [s["item"]["uri"]], int(s.get("progress_ms") or 0)
-            self.sp.start_playback(uris=lista, position_ms=pos)
-            self._limpar_sobras(lista, pos)
-            self._fila = []
+            self._pular_e_voltar(k, s)
+            self._nossas = []
+            self.aviso = f"Fila limpa: tirei {k} música{'s' if k > 1 else ''}; a atual continua de onde estava."
         self._bg(run)
 
     def atualizar(self):

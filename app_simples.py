@@ -870,6 +870,8 @@ def main():
             print(dj_msg)
         if player.erro:
             dj_msg, player.erro = player.erro, ""
+        if getattr(player, "aviso", ""):
+            dj_msg, player.aviso = player.aviso, ""
 
         # --- visual ---
         palma_px = (int(lm.landmark[9].x * CAM_L), int(lm.landmark[9].y * CAM_A)) if lm else None
@@ -962,7 +964,7 @@ def main():
                         alternar_mini()
                     elif chave == "limpar":
                         player.limpar_fila()
-                        dj_msg = "Limpando a fila do Spotify (fica mudo uns segundos)…"
+                        dj_msg = "Limpando a fila do Spotify…"
                     elif chave == "spotify":
                         alternar_spotify()
                     elif chave == "tela":
