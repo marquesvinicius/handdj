@@ -11,10 +11,13 @@ entao nao inventa musicas. No modo local ele escolhe do catalogo da pasta.
 """
 import json
 import re
+import threading
 
 import requests
 
 import config
+
+MANTER = "30m"   # o Ollama descarrega o modelo apos 5 min parado; na apresentacao ha pausas maiores
 
 FORMATO_LOCAL = ('Responda apenas JSON: {"musicas": [<ids do catalogo>], '
                  '"comentario": "<1 frase curta em portugues, tom de DJ animado>"}')
@@ -30,6 +33,7 @@ def _chamar(sistema, pedido):
         "format": "json",   # forca saida em JSON valido
         "think": False,     # Qwen3: desliga o modo de raciocinio (resposta rapida)
         "stream": False,
+        "keep_alive": MANTER,
         "options": {"temperature": 0.4},
     })
     r.raise_for_status()
@@ -60,6 +64,22 @@ def _recomendador():
         from recomendador import Recomendador
         _rec = Recomendador()
     return _rec
+
+
+def aquecer():
+    """Em segundo plano: carrega o modelo no Ollama e a base do recomendador, para o primeiro joinha
+    nao demorar (sem isso a primeira resposta leva ~11 s). Falhar aqui nao importa."""
+    def run():
+        try:
+            requests.post(config.OLLAMA_URL, timeout=90, json={
+                "model": config.OLLAMA_MODELO, "messages": [], "keep_alive": MANTER})   # vazio = so carrega
+        except Exception:
+            pass
+        try:
+            _recomendador()
+        except Exception:
+            pass
+    threading.Thread(target=run, daemon=True).start()
 
 
 def interpretar(pedido):

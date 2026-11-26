@@ -737,6 +737,7 @@ def main():
                 spotify = spotify or SpotifyPlayer()
                 local.motor.tocando = False
                 player = spotify
+                slm.aquecer()                      # o DJ ja fica pronto para o primeiro joinha
                 dj_msg = "Spotify conectado: gestos controlam o Spotify; efeitos de disco ficam só no áudio local."
             except Exception as e:
                 dj_msg = f"Não consegui conectar ao Spotify ({type(e).__name__}). Seguindo no áudio local."
