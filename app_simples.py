@@ -375,6 +375,13 @@ def painel(spotify, info, ativo, volume, pitch, tensao, fila, dj_msg, dj_estado,
         xm = x + w // 2 + 10 + (w // 2 - 10) // 2
         d.rectangle((xm - 1, 246, xm + 1, 260), fill=ui.TEXTO if pitch == 1.0 else (90, 90, 100))
 
+    # campo de pedido ao DJ: quebra em ate 4 linhas e cresce para cima (o cartao do DJ sobe junto)
+    linhas_pedido, extra = [], 0
+    if spotify and digitando:
+        linhas_pedido = ui._quebrar(d, pedido, ui.F_MEDIA, w - 50, 99)[-4:]   # texto longo: mostra o final
+        linhas_pedido[-1] += (" " if pedido.endswith(" ") else "") + "|"
+        extra = 21 * (len(linhas_pedido) - 1)
+
     # fila
     y = 282
     d.text((x, y), "A seguir", font=ui._fonte(16, True), fill=ui.TEXTO)
@@ -385,7 +392,7 @@ def painel(spotify, info, ativo, volume, pitch, tensao, fila, dj_msg, dj_estado,
         _botao(d, caixa, "limpando…" if limpando else "Limpar", ui.CINZA if limpando else COR)
         if not limpando:
             botoes["limpar"] = caixa
-    linhas = 6 if spotify else 10
+    linhas = (6 - math.ceil(extra / 21)) if spotify else 10
     yl = y + 30
     if fila:
         for i, nome in enumerate(fila[:linhas]):
@@ -399,8 +406,8 @@ def painel(spotify, info, ativo, volume, pitch, tensao, fila, dj_msg, dj_estado,
 
     if spotify:
         # DJ: mensagem + campo de pedido
-        y = 478
-        d.rounded_rectangle((x, y, x + w, y + 128), 14, fill=ui.CARTAO)
+        y = 478 - extra
+        d.rounded_rectangle((x, y, x + w, 606), 14, fill=ui.CARTAO)
         d.text((x + 14, y + 10), "DJ", font=ui._fonte(14, True), fill=COR_SPOTIFY)
         d.text((x + 38, y + 11), "Qwen3 local · só músicas reais", font=ui.F_PEQ, fill=ui.CINZA)
         padrao = "Faça joinha para tocar parecidas logo depois desta, ou Enter para pedir uma vibe."
@@ -408,11 +415,11 @@ def painel(spotify, info, ativo, volume, pitch, tensao, fila, dj_msg, dj_estado,
         for i, linha in enumerate(ui._quebrar(d, txt, ui.F_PEQ, w - 28, 2)):
             d.text((x + 14, y + 36 + i * 19), linha, font=ui.F_PEQ,
                    fill=COR if dj_estado == "pensando" else ui.TEXTO)
-        campo = (x + 10, y + 84, x + w - 10, y + 118)
+        campo = (x + 10, y + 84, x + w - 10, 596)
         d.rounded_rectangle(campo, 10, fill=ui.FUNDO, outline=COR_SPOTIFY if digitando else (52, 52, 62), width=2)
         if digitando:
-            d.text((campo[0] + 12, campo[1] + 8), ui._cortar(d, pedido, ui.F_MEDIA, w - 50) + "▏",
-                   font=ui.F_MEDIA, fill=ui.TEXTO)
+            for i, linha in enumerate(linhas_pedido):
+                d.text((campo[0] + 12, campo[1] + 6 + i * 21), linha, font=ui.F_MEDIA, fill=ui.TEXTO)
         else:
             d.text((campo[0] + 12, campo[1] + 9), "Enter  →  peça uma vibe…", font=ui.F_PEQ, fill=(100, 100, 112))
         y = 616
@@ -1004,7 +1011,7 @@ def main():
                 digitando, pedido = False, ""
             elif k == 8:
                 pedido = pedido[:-1]
-            elif 32 <= k <= 255 and len(pedido) < 80:
+            elif 32 <= k <= 255 and len(pedido) < 160:
                 pedido += chr(k)
             continue
         c = chr(k & 0xFF).lower() if k <= 255 else ""
