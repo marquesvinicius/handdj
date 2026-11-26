@@ -14,6 +14,8 @@ from scipy.signal import butter, lfilter
 
 SR = 44100
 BLOCO = 1024
+SCR_TAU = 0.06     # scratch: o disco alcanca a mao em ~60 ms (mola amortecida, sem "teletransporte")
+SCR_VMAX = 4.0     # velocidade maxima do disco no scratch (4x)
 JANELA_FFT = 2048
 
 
@@ -61,7 +63,8 @@ class MotorAudio:
         self.prato = None       # se nao for None: a mao segura o disco e esta e a velocidade (scratch)
         self.scratch = None     # scratch de verdade: deslocamento do disco em segundos (None = soltou)
         self._scr_ancora = None
-        self._scr_alvo = 0.0
+        self._scr_v = 0.0           # velocidade atual do disco no scratch
+        self._zi_scrlp = np.zeros((1, 2))
         self._giro = 0.0
         self._en = 0.0
         self._te = 0.0
@@ -127,15 +130,22 @@ class MotorAudio:
                     if self._disco == 1.0:
                         self._modo_disco = None
                 self._pitch += (self.pitch - self._pitch) * 0.2
+                rel = vel = None            # rel: deslocamento de cada amostra no bloco (scratch usa rampa)
                 if self.scratch is not None:
                     # a mao e o disco: a POSICAO da musica segue a posicao da mao (como no toca-discos).
                     # Mao parada = som parado; ida e volta = o "wiki-wiki" do scratch.
                     if self._scr_ancora is None:
-                        self._scr_ancora, self._scr_alvo = self.posf, self.posf
+                        self._scr_ancora, self._scr_v = self.posf, 0.0
+                        self._zi_scrlp[:] = 0
                     alvo = self._scr_ancora + self.scratch * SR
-                    self._scr_alvo += (alvo - self._scr_alvo) * 0.35   # suaviza os ~15 quadros/s da camera
-                    taxa = float(np.clip((self._scr_alvo - self.posf) / frames, -6.0, 6.0))
-                    self._giro = taxa
+                    # mola: a velocidade persegue a mao suavemente (a camera so manda ~15 posicoes por segundo)
+                    desejada = float(np.clip((alvo - self.posf) / (SCR_TAU * SR), -SCR_VMAX, SCR_VMAX))
+                    v0 = self._scr_v
+                    self._scr_v = v0 + (desejada - v0) * 0.5
+                    vel = np.linspace(v0, self._scr_v, frames, endpoint=False)   # rampa: sem degraus/estalos
+                    rel = np.concatenate(([0.0], np.cumsum(vel[:-1])))
+                    taxa = float(vel.sum() / frames)
+                    self._giro = 0.0
                 elif self.prato is not None:            # disco na velocidade da mao
                     self._giro += (self.prato - self._giro) * 0.6
                     taxa = self._giro
@@ -147,10 +157,12 @@ class MotorAudio:
                     self._giro += (self.giro - self._giro) * 0.35
                     taxa = (1.0 - 0.3 * self._af) * self._pitch * self._disco + self._giro
                 if time.time() < self._rewind_ate:
-                    taxa = -2.5                         # disco voltando
-                if taxa < 0:
-                    self.posf = max(self.posf, -taxa * frames + 2)
-                idx = self.posf + taxa * np.arange(frames)
+                    taxa, rel, vel = -2.5, None, None   # disco voltando
+                if rel is None:
+                    rel = taxa * np.arange(frames)
+                if rel.min() < 0:
+                    self.posf = max(self.posf, -rel.min() + 2)
+                idx = self.posf + rel
                 i0 = idx.astype(np.int64)
                 if i0[-1] + 1 >= n:
                     self.fim = True
@@ -159,6 +171,14 @@ class MotorAudio:
                 fr = (idx - i0)[:, None].astype(np.float32)
                 bloco = self.audio[i0] * (1 - fr) + self.audio[i0 + 1] * fr
                 self.posf += taxa * frames
+                if vel is not None:
+                    # como no vinil: disco quase parado = quase silencio, e lento = abafado
+                    va = np.abs(vel)
+                    ganho = np.clip(va / 0.7, 0, 1) ** 1.5
+                    fc = 300 + 9000 * min(float(va.mean()), 1.0)
+                    b, a_ = butter(1, fc / (SR / 2))
+                    bloco, self._zi_scrlp = lfilter(b, a_, bloco, axis=0, zi=self._zi_scrlp)
+                    bloco = (bloco * ganho[:, None]).astype(np.float32)
 
         if not self.efeitos:  # modo simples: som original + efeitos de DJ pontuais
             cru = bloco

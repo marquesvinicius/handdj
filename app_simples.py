@@ -64,6 +64,7 @@ GIRO_RAIO_MIN = 0.035
 GIRO_ZONA = 0.25       # voltas/s abaixo disso nao contam
 SEG_VOLTA = 1.2        # uma volta da mao = 1,2 s de musica (como um disco de vinil na mao)
 SCR_PARADO_S = 0.8     # mao parada esse tempo durante o scratch = solta o disco
+SCR_TREMOR = 0.03      # giro menor que isso por quadro (radianos) e tremor da mao: nao mexe o disco
 BARRA_A = 104          # altura da barra de gestos no topo da camera
 
 # --- pinca ---
@@ -803,7 +804,7 @@ def main():
                 cx = float(np.mean([h[1] for h in pts])) * (4 / 3)
                 cy = float(np.mean([h[2] for h in pts]))
                 scr = {"cx": cx, "cy": cy, "r": giro_r, "ang": math.atan2(py - cy, px - cx), "acum": 0.0,
-                       "t_mov": agora}
+                       "suave": 0.0, "t_mov": agora}
                 m = local.motor
                 m.tocando, m._modo_disco, m._disco = True, None, 1.0     # pegou o disco (mesmo pausado)
             elif scr is not None:
@@ -811,10 +812,11 @@ def main():
                 ang = math.atan2(py - scr["cy"], px - scr["cx"])
                 dang = (ang - scr["ang"] + math.pi) % (2 * math.pi) - math.pi
                 scr["ang"] = ang
-                if dist > 0.012:                       # muito perto do centro o angulo fica instavel
+                if dist > 0.012 and abs(dang) > SCR_TREMOR:   # perto do centro o angulo e instavel; tremor nao conta
                     scr["acum"] += dang
                     if abs(dang) > 0.05:
                         scr["t_mov"] = agora
+                scr["suave"] += (scr["acum"] - scr["suave"]) * 0.6
                 # o centro acompanha devagar se a mao for escorregando
                 scr["cx"] += (px - scr["cx"]) * 0.02
                 scr["cy"] += (py - scr["cy"]) * 0.02
@@ -908,7 +910,7 @@ def main():
                     dj_msg = "Pitch e scratch precisam do áudio local (aperte S para desconectar o Spotify)."
 
             # scratch: a posicao da musica segue o angulo da mao (uma volta = SEG_VOLTA segundos)
-            local.motor.scratch = scr["acum"] / (2 * math.pi) * SEG_VOLTA if scr else None
+            local.motor.scratch = scr["suave"] / (2 * math.pi) * SEG_VOLTA if scr else None
             if no_spotify:
                 player.controle(0.0, 0.0, 0.0)
             else:

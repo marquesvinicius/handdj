@@ -12,6 +12,7 @@ __pycache__/
 _*.py
 _*.png
 _*.txt
+_*.wav
 
 # capturas que podem conter frames da webcam
 prints/
