@@ -10,8 +10,8 @@ Uso: python app_simples.py      (um modo so; os efeitos de disco exigem o audio 
   👌 pinca (OK) e sobe     -> tensao (o grave some) | soltou = DROP do grave
   👍 joinha                -> (Spotify) DJ/SLM poe musicas parecidas LOGO DEPOIS da atual
 
-Teclado: H ajuda | C configuracoes | M mini player | S Spotify | Enter pedido ao DJ | <- -> faixas
-         + - volume | R pitch normal | D diagnostico | F tela cheia | Q sair
+Teclado: H ajuda | C configuracoes | M mini player | S Spotify | Enter pedido ao DJ | L limpar fila
+         <- -> faixas | + - volume | R pitch normal | D diagnostico | F tela cheia | Q sair
 Icones dos gestos: PNGs em icones/ (punho, swipe, giro, indicador, paz, pinca, joinha).
 """
 import json
@@ -438,12 +438,14 @@ def painel(spotify, info, ativo, volume, pitch, tensao, fila, dj_msg, dj_estado,
     # atalhos do teclado (clicaveis)
     y = 646
     d.line((x, y, x + w, y), fill=(40, 40, 50), width=1)
-    col = [x, x + 112, x + 222]
+    col = [x, x + 82, x + 166, x + 238]
     itens = [("H", "Ajuda", "ajuda"), ("C", "Config", "config"), ("M", "Mini", "mini"),
-             ("S", "Local" if spotify else "Spotify", "spotify"), ("F", "Tela cheia", "tela"),
-             ("Q", "Sair", None)]
+             ("F", "Tela cheia", "tela"), ("S", "Local" if spotify else "Spotify", "spotify")]
+    if spotify:
+        itens.append(("L", "Limpar", "limpar"))
+    itens.append(("Q", "Sair", None))
     for i, (tecla, rotulo, chave) in enumerate(itens):
-        caixa = _tecla(d, col[i % 3], y + 14 + (i // 3) * 30, tecla, rotulo)
+        caixa = _tecla(d, col[i % 4], y + 14 + (i // 4) * 30, tecla, rotulo)
         if chave:
             botoes[chave + "_t"] = caixa
     return cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
@@ -483,15 +485,16 @@ def tela_ajuda(frame):
     bloco("Áudio local × Spotify (tecla S)", [
         "Local: tudo funciona, inclusive os efeitos de disco, porque o próprio app processa o som.",
         "Spotify: player e DJ. Sem efeitos de disco porque a API do Spotify só controla o app, não dá acesso ao áudio.",
-        "Limpar (ao lado de 'A seguir') tira da fila do Spotify o que sobrou; o app faz isso sozinho antes das recomendações.",
+        "Limpar (botão ao lado de 'A seguir' ou tecla L) tira da fila as músicas do DJ que ainda não tocaram, "
+        "sem dar play nem reiniciar a atual.",
         "Volume e play/pause no Spotify são feitos no seu PC (mixer do Windows e teclas de mídia): "
         "instantâneos e sem limite de requisições da API."], COR_SPOTIFY)
     bloco("DJ (SLM local, Qwen3)", [
         "Recomenda só músicas reais: o modelo traduz o pedido em estilo e clima e escolhe entre faixas de uma base "
         "aberta com ~72 mil músicas, sem inventar nomes.",
         "Só no Spotify: no áudio local a playlist é a pasta mp3-musics, então não há o que recomendar."], COR_EFEITO)
-    d.text((x, CAM_A - 42), "Teclas: H ajuda · C config · M mini · S Spotify · Enter pedido · ← → faixas · + − volume "
-                            "· R pitch normal · Q sair", font=ui.F_PEQ, fill=ui.CINZA)
+    d.text((x, CAM_A - 42), "Teclas: H ajuda · C config · M mini · S Spotify · Enter pedido · L limpar fila · ← → faixas "
+                            "· + − volume · R pitch normal · Q sair", font=ui.F_PEQ, fill=ui.CINZA)
     return cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
 
 
@@ -658,6 +661,14 @@ def main():
             cv2.setWindowProperty(NOME, cv2.WND_PROP_TOPMOST, 0)
             cv2.resizeWindow(NOME, CAM_L + ui.LARG_PAINEL, CAM_A)
             cv2.moveWindow(NOME, 40, 40)
+
+    def limpar_fila():
+        nonlocal dj_msg
+        if player is local:
+            dj_msg = "Limpar fila é do Spotify: no áudio local a fila é a pasta mp3-musics."
+        elif not player.limpando:
+            player.limpar_fila()
+            dj_msg = "Limpando a fila do Spotify…"
 
     def resetar_pitch():
         nonlocal pitch, dj_msg
@@ -963,8 +974,7 @@ def main():
                     if chave == "mini":
                         alternar_mini()
                     elif chave == "limpar":
-                        player.limpar_fila()
-                        dj_msg = "Limpando a fila do Spotify…"
+                        limpar_fila()
                     elif chave == "spotify":
                         alternar_spotify()
                     elif chave == "tela":
@@ -1018,8 +1028,7 @@ def main():
         elif c == "r":
             resetar_pitch()
         elif c == "l":
-            visual["qualidade"] = (visual["qualidade"] + 1) % 3
-            salvar_visual(visual)
+            limpar_fila()
         elif c == "d":
             diag = not diag
         elif c == "f":
