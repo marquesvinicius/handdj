@@ -18,7 +18,7 @@ local, porque a API do Spotify controla o app mas não dá acesso ao som.
 | Gesto | Áudio local | Spotify |
 |---|---|---|
 | ✊ Punho | tape stop / start | play / pause |
-| ✋ Passar a mão | → próxima · ← anterior | igual |
+| 👉 Apontar pro lado (indicador deitado, ~0,3 s) | → próxima · ← anterior | igual |
 | ✋ Desenhar círculos | scratch: a mão vira o disco (1 volta = 1,2 s de música); mão parada ~1 s solta | — |
 | ☝️ Indicador arrastando | volume | volume (mixer do Windows) |
 | ✌️ Paz arrastando | pitch 0,7–1,3 (trava no 1,00x) · toque rápido = 1,00x | — |
@@ -26,13 +26,15 @@ local, porque a API do Spotify controla o app mas não dá acesso ao som.
 | 👍 Joinha | — | o DJ põe músicas parecidas logo depois da atual |
 
 Cada gesto só dispara depois de ~0,35 s firme (o anel na mão enche) e não repete enquanto você segura.
-Só um movimento por vez (volume, pitch, scratch, pinça e swipe não se misturam).
+Só um movimento por vez (volume, pitch, scratch e pinça não se misturam). A palma aberta é só do scratch.
+Apontar funciona sem retreinar a rede: com o dedo na horizontal, o app gira os pontos da mão até o dedo ficar
+em pé e pergunta à rede se é o indicador (deitado, a rede sozinha confundia com punho ou paz).
 
 ## Teclado
 
 H ajuda · C configurações (efeitos visuais, pontos da mão, espectro) · M mini player · S Spotify ·
 Enter pedido ao DJ (Spotify) · L limpar fila (Spotify) · ← → faixas · + − volume · R pitch normal ·
-D diagnóstico (medidas de swipe/círculo) · F tela cheia · Q sair. Os atalhos do rodapé do painel também são clicáveis.
+D diagnóstico (gesto, apontar, círculo) · F tela cheia · Q sair. Os atalhos do rodapé do painel também são clicáveis.
 
 ## Spotify
 

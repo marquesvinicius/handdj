@@ -3,7 +3,7 @@
 Uso: python app_simples.py      (um modo so; os efeitos de disco exigem o audio local)
 
   ✊ punho                 -> tape stop / start          (Spotify: play / pause)
-  ✋ passar a mao          -> -> proxima  |  <- anterior
+  👉 apontar pro lado      -> -> proxima  |  <- anterior   (indicador deitado, segura ~0,3 s)
   ✋ desenhar circulos     -> scratch: a mao vira o disco (a posicao da musica segue a mao)
   ☝️ indicador arrastando  -> volume
   ✌️ paz arrastando        -> pitch  |  toque rapido (sem arrastar) = pitch normal
@@ -12,7 +12,8 @@ Uso: python app_simples.py      (um modo so; os efeitos de disco exigem o audio 
 
 Teclado: H ajuda | C configuracoes | M mini player | S Spotify | Enter pedido ao DJ | L limpar fila
          <- -> faixas | + - volume | R pitch normal | D diagnostico | F tela cheia | Q sair
-Icones dos gestos: PNGs em icones/ (punho, swipe, giro, indicador, paz, pinca, joinha).
+Icones dos gestos: PNGs em icones/ (punho, apontar, giro, indicador, paz, pinca, joinha).
+Sem icones/apontar.png, o app usa o indicador.png deitado.
 """
 import json
 import math
@@ -51,13 +52,12 @@ PAROU_S = 0.3          # arrasto: dedo parado esse tempo = uma pausa (o valor qu
 PAROU_DIST = 0.012     # movimento menor que isso e tremor, nao arrasto
 VOLTA_ATE_S = 0.7      # soltou ate esse tempo depois de o dedo voltar pro comeco = era so a volta, desfaz
 VOLTA_FRACAO = 0.6     # "voltou" = refez pelo menos 60% do caminho de volta pro ponto onde comecou
-ABERTA_FIRME_S = 0.25  # swipe e scratch so valem com a mao aberta sem parar ha pelo menos esse tempo
+ABERTA_FIRME_S = 0.25  # scratch so vale com a mao aberta sem parar ha pelo menos esse tempo
 
-# --- passar a mao ---
+# --- trajeto reto da mao (so para nao confundir com circulo e para o diagnostico) ---
 SWIPE_JANELA = 0.35
 SWIPE_DIST = 0.10
 SWIPE_VEL = 0.6
-SWIPE_SAIDA = 0.8
 SWIPE_RETO = 0.88      # trajeto quase reto (deslocamento / caminho); circulo nao conta como swipe
 
 # --- desenhar circulos (scratch) ---
@@ -65,7 +65,7 @@ GIRO_JANELA = 0.45
 GIRO_RAIO_MIN = 0.035
 GIRO_ZONA = 0.25       # voltas/s abaixo disso nao contam
 GIRO_JANELA_INICIO = 1.0   # para COMECAR o scratch: um circulo de verdade nesse tempo...
-GIRO_INICIO = 1.25 * math.pi  # ...de pelo menos 225 graus (a volta curva de um swipe nao chega nisso)
+GIRO_INICIO = 1.25 * math.pi  # ...de pelo menos 225 graus
 SEG_VOLTA = 1.2        # uma volta da mao = 1,2 s de musica (como um disco de vinil na mao)
 SCR_PARADO_S = 0.8     # mao parada esse tempo durante o scratch = solta o disco
 SCR_TREMOR = 0.03      # giro menor que isso por quadro (radianos) e tremor da mao: nao mexe o disco
@@ -81,7 +81,8 @@ COR_SPOTIFY = (30, 215, 96)
 COR_EFEITO = (255, 64, 170)   # magenta: gestos de efeito de disco
 MINI_L, MINI_CAM_A, MINI_BARRA = 420, 315, 96
 NOMES_GESTO = {"punho": "Punho", "paz": "Paz e amor", "indicador": "Indicador", "joinha": "Joinha",
-               "swipe": "Passar a mão", "giro": "Círculos", "pinca": "Pinça"}
+               "apontar": "Apontar", "giro": "Círculos", "pinca": "Pinça"}
+OUTROS = ("punho", "indicador", "paz", "joinha", "apontar_direita", "apontar_esquerda")   # nao sao mao aberta
 
 
 PITCH_TRAVA = (0.38, 0.62)   # faixa do "slider" do pitch que fica grudada no 1.00x
@@ -189,6 +190,43 @@ def ponto_antes_da_volta(eventos, y0, t_fim):
     return y_pausa if voltou >= VOLTA_FRACAO else None
 
 
+class _Pt:
+    def __init__(self, x, y, z):
+        self.x, self.y, self.z = x, y, z
+
+
+class _Mao:
+    def __init__(self, pontos):
+        self.landmark = pontos
+
+
+def apontando(lm, lado, modelo):
+    """Indicador apontando pro lado -> "direita" | "esquerda" | None.
+
+    A rede foi treinada com o dedo pra cima e nao e invariante a rotacao: o indicador deitado ela le como
+    punho ou paz. Entao, se o dedo esta esticado na horizontal, giramos os 21 pontos em volta do pulso ate o
+    dedo ficar em pe e perguntamos a rede se e o indicador."""
+    p = lm.landmark
+    vx, vy = (p[8].x - p[5].x) * (4 / 3), p[8].y - p[5].y          # base -> ponta do indicador (sem distorcer)
+    if abs(vx) < 1.2 * abs(vy):
+        return None                                                  # dedo nao esta na horizontal (~40 graus)
+    tam = math.hypot((p[9].x - p[0].x) * (4 / 3), p[9].y - p[0].y)
+    if tam < 1e-6 or math.hypot(vx, vy) < 0.5 * tam:
+        return None                                                  # dedo dobrado (punho de lado)
+    giro = -math.pi / 2 - math.atan2(vy, vx)                         # quanto girar para o dedo apontar pra cima
+    c, s = math.cos(giro), math.sin(giro)
+    ox, oy = p[0].x * (4 / 3), p[0].y
+    pontos = []
+    for q in p:
+        x, y = q.x * (4 / 3) - ox, q.y - oy
+        pontos.append(_Pt((x * c - y * s + ox) * (3 / 4), x * s + y * c + oy, q.z))
+    prob = modelo.predict_proba([features(_Mao(pontos), lado)])[0]
+    i = int(np.argmax(prob))
+    if modelo.classes_[i] == "indicador" and prob[i] >= CONF_MIN:
+        return "direita" if vx > 0 else "esquerda"
+    return "?"      # dedo deitado mas nao e o indicador: melhor nenhum gesto do que ler punho/paz por engano
+
+
 def pinca_abertura(lm):
     p = lm.landmark
     tam = max(math.dist((p[0].x, p[0].y), (p[9].x, p[9].y)), 1e-6)
@@ -228,9 +266,14 @@ def icone(chave, tam, estado="normal"):
         return _icones[k]
     img = None
     arq = PASTA_ICONES / f"{chave}.png"
+    deitar = chave == "apontar" and not arq.exists()      # sem icone proprio: indicador deitado pra direita
+    if deitar:
+        arq = PASTA_ICONES / "indicador.png"
     try:
         if arq.exists():
             base = Image.open(arq).convert("RGBA")
+            if deitar:
+                base = base.rotate(-90, expand=True)
             caixa = base.getchannel("A").point(lambda a: 255 if a > 60 else 0).getbbox()
             if caixa:
                 base = base.crop(caixa)
@@ -279,7 +322,7 @@ def colar(frame, bgra, x, y):
 
 GESTOS = [  # (chave, nome, acao local, acao Spotify; None = indisponivel)
     ("punho", "Punho", "tape stop/start", "play / pause"),
-    ("swipe", "Passar a mão", "trocar faixa", "trocar faixa"),
+    ("apontar", "Apontar ← →", "trocar faixa", "trocar faixa"),
     ("giro", "Círculos", "scratch", None),
     ("indicador", "Indicador", "volume", "volume"),
     ("paz", "Paz e amor", "pitch · toque=1x", None),
@@ -509,13 +552,14 @@ def tela_ajuda(frame):
         d.text((x, y), titulo, font=B, fill=cor_t)
         y += 26
         for l in linhas:
-            for k, parte in enumerate(ui._quebrar(d, l, S, CAM_L - 2 * x - 20, 2)):
+            for k, parte in enumerate(ui._quebrar(d, l, S, CAM_L - 2 * x - 20, 3)):
                 d.text((x + (16 if k else 0), y), ("• " if k == 0 else "") + parte, font=S, fill=ui.TEXTO)
                 y += 23
         y += 10
 
     bloco("Gestos", [
-        "Punho = tape stop/start (no Spotify, play/pause) · passar a mão pro lado = trocar de faixa · "
+        "Punho = tape stop/start (no Spotify, play/pause) · apontar o indicador pro lado = trocar de faixa "
+        "(→ próxima, ← anterior) · "
         "indicador arrastando = volume · joinha (Spotify) = o DJ coloca músicas parecidas logo depois da atual.",
         "Scratch: comece desenhando círculos; a partir daí a mão é o disco — vai e volta = som vai e volta, "
         "mão parada = disco parado (parada por ~1 s solta o disco). Paz e amor arrastando = pitch "
@@ -762,7 +806,7 @@ def main():
 
         # --- gesto (rede neural) ---
         lm, lado = det.processar(frame)
-        gesto, conf = None, 0.0
+        gesto, conf, lado_ap = None, 0.0, None
         borda = bool(lm) and na_borda(lm)
         if lm and not borda:
             prob = modelo.predict_proba([features(lm, lado)])[0]
@@ -770,6 +814,9 @@ def main():
             conf = float(prob[i])
             if conf >= CONF_MIN:
                 gesto = modelo.classes_[i]
+            lado_ap = apontando(lm, lado, modelo)          # indicador deitado pro lado = trocar faixa
+            if lado_ap:
+                gesto = None if lado_ap == "?" else "apontar_" + lado_ap
 
         # um gesto de movimento por vez (volume, pitch, scratch, pinca, swipe nao se misturam)
         def livre(g):
@@ -809,20 +856,19 @@ def main():
             disparou = None
         firme = gesto if (gesto and agora - gatilho.desde >= SEGURAR_S) else None
 
-        # --- movimento da palma: circulos (scratch) e passar a mao ---
+        # --- movimento da palma: circulos (scratch). Trocar faixa agora e apontar (gatilho), nao movimento ---
         swipe = None
         dx = dy = vel_x = reto = 0.0
         hist = [h for h in hist if agora - h[0] < max(SWIPE_JANELA, GIRO_JANELA_INICIO) + 0.1]
         if gesto == "aberta":
             t_aberta = agora
             aberta_desde = aberta_desde or agora
-        elif gesto in ("punho", "indicador", "paz", "joinha"):
+        elif gesto in OUTROS:
             t_outro = agora
-        if firme in ("punho", "indicador", "paz", "joinha") or segurando or (not lm and agora - t_ult_mao > 0.3):
-            aberta_desde = None   # so gesto firme zera: num swipe rapido a rede "pisca" outro gesto por 1 quadro
+        if firme in OUTROS or segurando or (not lm and agora - t_ult_mao > 0.3):
+            aberta_desde = None   # so gesto firme zera: a rede as vezes "pisca" outro gesto por 1 quadro
         aberta_firme = aberta_desde is not None and agora - aberta_desde >= ABERTA_FIRME_S
-        bloqueia = segurando or firme in ("punho", "indicador", "paz") \
-            or gesto in ("punho", "indicador", "paz", "joinha")      # movimento so vale com a mao aberta
+        bloqueia = segurando or firme in OUTROS or gesto in OUTROS      # movimento so vale com a mao aberta
         if lm:
             px, py = lm.landmark[9].x * (4 / 3), lm.landmark[9].y
             hist.append((agora, lm.landmark[9].x, lm.landmark[9].y))
@@ -830,7 +876,7 @@ def main():
             giro_vps, giro_r = medir_circulo(hist, agora)
             giro_ini, r_ini = medir_circulo(hist, agora, GIRO_JANELA_INICIO, GIRO_INICIO)
             dx, dy, vel_x, reto = medir_swipe(hist, agora)
-            em_linha = abs(dx) > 0.06 and reto > 0.9        # trajeto reto = swipe, nunca scratch
+            em_linha = abs(dx) > 0.06 and reto > 0.9        # trajeto reto nunca e scratch
             if scr is None and not no_spotify and local.iniciado and livre("giro") and not bloqueia \
                     and aberta_firme and agora - t_aberta < 0.3 and agora - t_outro > 0.5 \
                     and abs(giro_ini) > GIRO_ZONA and not em_linha and agora - t_swipe > 1.2:
@@ -861,22 +907,16 @@ def main():
                     encerrar("giro")
             if scr is not None:
                 t_giro = agora
-            pode = (scr is None and modo is None and agora >= t_livre and agora - t_giro > 0.6
-                    and not bloqueia and agora - t_swipe > 0.8 and aberta_firme)
-            if pode and abs(dx) > SWIPE_DIST and vel_x > SWIPE_VEL and abs(dx) > 1.3 * abs(dy) and reto > SWIPE_RETO:
-                swipe = "proxima" if dx > 0 else "anterior"
         else:
             giro_vps = 0.0
             if scr is not None and agora - t_ult_mao > 0.3:
                 scr = None
                 encerrar("giro")
-            if hist and modo is None and agora >= t_livre and agora - t_ult_mao < 0.2 and agora - t_swipe > 0.8 \
-                    and agora - t_giro > 0.6 and aberta_desde is not None \
-                    and t_ult_mao - aberta_desde >= ABERTA_FIRME_S:
-                dx, dy, vel_x, reto = medir_swipe(hist, t_ult_mao, 0.3)
-                if abs(dx) > 0.06 and vel_x > SWIPE_SAIDA and abs(dx) > 1.3 * abs(dy) and reto > SWIPE_RETO:
-                    swipe = "proxima" if dx > 0 else "anterior"
         giro_ativo = scr is not None
+        if disparou == "apontar_direita":
+            swipe = "proxima"
+        elif disparou == "apontar_esquerda":
+            swipe = "anterior"
         if swipe:
             t_swipe, hist = agora, []
 
@@ -986,7 +1026,7 @@ def main():
                         bgr(COR_EFEITO), 2, cv2.LINE_AA)
         if diag:
             linhas = [f"gesto: {gesto} ({conf:.0%})  firme: {firme}  fps: {fps:.0f}",
-                      f"swipe dx={dx:+.2f} (min {SWIPE_DIST})  vel={vel_x:.2f} (min {SWIPE_VEL})  reto={reto:.2f}",
+                      f"apontar={lado_ap or '-'}  trajeto dx={dx:+.2f}  reto={reto:.2f}",
                       f"circulo voltas/s={giro_vps:+.2f} (min {GIRO_ZONA})  raio={giro_r:.3f}  "
                       f"scratch={'%.2fs' % (scr['acum'] / 6.283 * SEG_VOLTA) if scr else '-'}",
                       f"pinca segurando={segurando} tensao={tensao:.2f}"]
@@ -995,12 +1035,14 @@ def main():
                 cv2.putText(frame, s, (14, yy), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (0, 0, 0), 4, cv2.LINE_AA)
                 cv2.putText(frame, s, (14, yy), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (0, 255, 255), 1, cv2.LINE_AA)
 
-        ativo = ("pinca" if segurando else "swipe" if swipe else "giro" if giro_ativo
+        ativo = ("pinca" if segurando else "apontar" if swipe else "giro" if giro_ativo
                  else modo if modo in ("indicador", "paz") else firme)
         if swipe:
             t_swipe_vis = agora
+        if ativo and ativo.startswith("apontar"):
+            ativo = "apontar"
         if ativo is None and agora - t_swipe_vis < 0.6:
-            ativo = "swipe"
+            ativo = "apontar"
         if not mini:
             colar(frame, barra_gestos(no_spotify, ativo), 0, 0)
         if ativo and palma_px:
