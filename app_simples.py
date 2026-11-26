@@ -340,12 +340,17 @@ def painel(spotify, info, ativo, volume, pitch, tensao, fila, dj_msg, dj_estado,
     # cabecalho: nome + modo
     d.text((x, 16), NOME, font=ui.F_TITULO, fill=COR)
     d.text((x, 54), "Redes Neurais + SLM", font=ui.F_PEQ, fill=(100, 100, 112))
-    rot = "Spotify" if spotify else "Áudio local"
-    lp = int(d.textlength(rot, font=ui.F_PEQ)) + 34
+    rot = "Spotify conectado" if spotify else "Áudio local"
+    logo = icone("spotify", 18) if spotify else None
+    lp = int(d.textlength(rot, font=ui.F_PEQ)) + (40 if logo else 34)
     pil = (x + w - lp, 22, x + w, 48)
     d.rounded_rectangle(pil, 13, fill=tuple(int(c * 0.22) for c in cor_modo), outline=cor_modo, width=1)
-    d.ellipse((pil[0] + 11, 31, pil[0] + 19, 39), fill=cor_modo)
-    d.text((pil[0] + 25, 35), rot, font=ui.F_PEQ, fill=cor_modo, anchor="lm")
+    if logo:                                       # selo: icone do Spotify + "Spotify conectado"
+        img.paste(logo, (pil[0] + 8, 26), logo)
+        d.text((pil[0] + 31, 35), rot, font=ui.F_PEQ, fill=cor_modo, anchor="lm")
+    else:
+        d.ellipse((pil[0] + 11, 31, pil[0] + 19, 39), fill=cor_modo)
+        d.text((pil[0] + 25, 35), rot, font=ui.F_PEQ, fill=cor_modo, anchor="lm")
 
     # tocando agora
     y = 84
