@@ -1,0 +1,18 @@
+[
+  {"id": 1, "titulo": "Kanye West - Runaway", "arquivo": "Kanye West - Runaway (feat. Pusha T).mp3",
+   "descricao": "melancolica, piano marcante, longa e introspectiva; autocritica e arrependimento; boa para madrugada"},
+  {"id": 2, "titulo": "Kanye West - Stronger", "arquivo": "Kanye West - Stronger.mp3",
+   "descricao": "energetica, eletronica, sample de Daft Punk; animada, otima para treino e motivacao"},
+  {"id": 3, "titulo": "Kanye West - Flashing Lights", "arquivo": "Kanye West - Flashing Lights.mp3",
+   "descricao": "sintetizadores e cordas, clima noturno e elegante; boa para dirigir a noite"},
+  {"id": 4, "titulo": "Kanye West - Heartless", "arquivo": "Kanye West - Heartless.mp3",
+   "descricao": "triste, autotune, sobre termino de relacionamento; ritmo medio, sofrencia"},
+  {"id": 5, "titulo": "Kanye West - Can't Tell Me Nothing", "arquivo": "Kanye West - Can t Tell Me Nothing.mp3",
+   "descricao": "confiante, batida pesada e lenta; hino de autoconfianca e atitude"},
+  {"id": 6, "titulo": "Kanye West - Homecoming", "arquivo": "Kanye West - Homecoming.mp3",
+   "descricao": "nostalgica e alegre, piano; homenagem a cidade natal, Chicago; leve e positiva"},
+  {"id": 7, "titulo": "Kanye West - I Wonder", "arquivo": "Kanye West - I Wonder.mp3",
+   "descricao": "introspectiva e sonhadora, piano e sintetizador; reflexiva, boa para estudar ou pensar"},
+  {"id": 8, "titulo": "Kids See Ghosts - Reborn", "arquivo": "Kanye West, KIDS SEE GHOSTS - Reborn.mp3",
+   "descricao": "calma e esperancosa, sobre superacao e seguir em frente; tranquila, relaxante"}
+]

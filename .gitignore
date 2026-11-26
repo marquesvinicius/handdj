@@ -1,0 +1,18 @@
+# segredos do Spotify
+.cache
+config.py
+config.backup.py
+
+# ambiente e dados grandes
+.venv/
+dados/
+__pycache__/
+
+# lixo de testes temporarios
+_*.py
+_*.png
+_*.txt
+
+# capturas que podem conter frames da webcam
+prints/
+banner/handdj_demo*.png

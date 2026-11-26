@@ -1,0 +1,13 @@
+SLM sem base (recomenda de cabeca): 21/55 existem (38%), 3.0 s/pedido
+SLM ancorado na base aberta:        60/60 existem (100%), 5.3 s/pedido
+
+- musicas pra treinar: sem base 4/6 | ancorado 6/6
+- algo triste pra madrugada: sem base 0/6 | ancorado 6/6
+- rock classico pra dirigir: sem base 6/6 | ancorado 6/6
+- funk brasileiro pra festa: sem base 0/6 | ancorado 6/6
+- musica calma pra estudar: sem base 4/6 | ancorado 6/6
+- rap americano anos 90: sem base 0/6 | ancorado 6/6
+- pop animado: sem base 3/6 | ancorado 6/6
+- indie alternativo: sem base 1/6 | ancorado 6/6
+- eletronica pra danca: sem base 3/6 | ancorado 6/6
+- mpb tranquila: sem base 0/1 | ancorado 6/6
