@@ -94,7 +94,6 @@ Rede de gestos: 5 classes (aberta, indicador, joinha, paz, punho), 3.750 amostra
 | `recomendador.py` | k-NN sobre a base aberta |
 | `festa.py`, `ui.py` | luzes reativas à batida e desenho da interface |
 | `avaliar_slm.py` | avaliação do SLM com e sem base |
-| `app.py` | versão experimental antiga ("flow"), não é a da demo |
 
 ## Instalação (uma vez)
 

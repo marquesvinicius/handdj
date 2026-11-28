@@ -17,3 +17,13 @@ _*.wav
 # capturas que podem conter frames da webcam
 prints/
 banner/handdj_demo*.png
+
+# fica so na maquina local (notas de trabalho, versao antiga, rascunhos, preferencias)
+HANDOFF.md
+PROMPT_CLAUDE_CODE.md
+app.py
+testar_tudo.py
+banner/
+config_visual.json
+icones/swipe.png
+icones/Spotify_icon.png
